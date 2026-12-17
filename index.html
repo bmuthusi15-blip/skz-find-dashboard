@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SKZ Find</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-app-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-auth-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-firestore-compat.js"></script>
+<style>
+  :root{
+    --bg:#0a1220; --panel:#111c2e; --panel2:#17253b; --line:#243650;
+    --text:#e8eef7; --muted:#8ea3bf; --accent:#2f8cff; --ok:#2fbf71;
+    --warn:#f5a524; --bad:#ef4444;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:9px 14px;
+    background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.danger{background:#5a1414;border-color:#8a1f1f}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  input,textarea{font:inherit;width:100%;padding:10px 12px;border-radius:10px;
+    border:1px solid var(--line);background:#0c1626;color:var(--text)}
+  textarea{min-height:90px;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+  label{display:block;color:var(--muted);font-size:12px;margin:12px 0 4px}
+
+  /* screens */
+  .center{display:flex;align-items:center;justify-content:center;min-height:100%;padding:24px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:26px;width:100%;max-width:420px}
+  .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:22px}
+  .logo .dot{width:30px;height:30px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#7cc0ff,#2f8cff 55%,#0b4fa8);
+    box-shadow:0 0 0 6px rgba(47,140,255,.18)}
+  .muted{color:var(--muted)}
+  .err{color:var(--bad);min-height:20px;margin-top:10px;font-size:13px}
+
+  /* app */
+  #app{display:none;height:100%;grid-template-columns:340px 1fr;grid-template-rows:56px 1fr}
+  header{grid-column:1/3;display:flex;align-items:center;justify-content:space-between;padding:0 16px;
+    background:var(--panel);border-bottom:1px solid var(--line)}
+  header .right{display:flex;gap:8px;align-items:center}
+  aside{background:var(--panel);border-right:1px solid var(--line);overflow:auto;padding:12px}
+  main{position:relative}
+  #map{position:absolute;inset:0}
+  h3{margin:14px 4px 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .dev{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer}
+  .dev.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+  .dev .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .dev .name{font-weight:600}
+  .dev .meta{color:var(--muted);font-size:12px;margin-top:4px}
+  .badges{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+  .b{font-size:11px;padding:2px 7px;border-radius:20px;background:#0c1626;border:1px solid var(--line);color:var(--muted)}
+  .b.ok{color:var(--ok);border-color:#1f5e3d}.b.warn{color:var(--warn);border-color:#6b4c12}
+  .b.bad{color:var(--bad);border-color:#6b1d1d}.b.live{color:#fff;background:var(--accent);border-color:var(--accent)}
+  .status{width:10px;height:10px;border-radius:50%;flex:none}
+  .alert{border-left:3px solid var(--warn);background:var(--panel2);border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12.5px}
+  .alert.sim{border-left-color:var(--bad)}
+  .alert .when{color:var(--muted);font-size:11px}
+  a{color:#7cc0ff}
+
+  /* action bar */
+  #actions{position:absolute;left:12px;right:12px;bottom:12px;z-index:500;background:rgba(17,28,46,.96);
+    border:1px solid var(--line);border-radius:14px;padding:12px;display:none;backdrop-filter:blur(6px)}
+  #actions .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  #actions .title{font-weight:600;margin-right:auto}
+  #cmdStatus{margin-top:8px;color:var(--muted);font-size:12.5px}
+
+  /* modal */
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:1000;padding:20px}
+  .modal .card{max-width:440px}
+  .modal .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+
+  @media (max-width:800px){
+    #app{grid-template-columns:1fr;grid-template-rows:56px 45% 1fr}
+    aside{grid-row:3;border-right:0;border-top:1px solid var(--line)}
+    main{grid-row:2}
+  }
+  .leaflet-container{background:#0a1220}
+</style>
+</head>
+<body>
+
+<!-- 1. Firebase config (first run only) -->
+<div id="setup" class="center" style="display:none">
+  <div class="card">
+    <div class="logo"><span class="dot"></span>SKZ Find</div>
+    <p class="muted">First run: paste your Firebase web app config (Project settings → Your apps → Web app → Config).</p>
+    <label>Firebase config</label>
+    <textarea id="cfgInput" placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..." }'></textarea>
+    <div class="err" id="cfgErr"></div>
+    <button class="primary" style="width:100%;margin-top:8px" onclick="saveConfig()">Save</button>
+  </div>
+</div>
+
+<!-- 2. Sign in -->
+<div id="login" class="center" style="display:none">
+  <div class="card">
+    <div class="logo"><span class="dot"></span>SKZ Find</div>
+    <p class="muted">Sign in with your family account.</p>
+    <label>Email</label><input id="email" type="email" autocomplete="username">
+    <label>Password</label><input id="pass" type="password" autocomplete="current-password">
+    <div class="err" id="loginErr"></div>
+    <button class="primary" style="width:100%;margin-top:8px" onclick="login()">Sign in</button>
+    <p style="margin-top:14px;font-size:12px"><a href="#" onclick="resetConfig();return false">Change Firebase config</a></p>
+  </div>
+</div>
+
+<!-- 3. Dashboard -->
+<div id="app">
+  <header>
+    <div class="logo" style="font-size:18px"><span class="dot" style="width:22px;height:22px"></span>SKZ Find</div>
+    <div class="right">
+      <span class="muted" id="who" style="font-size:12px"></span>
+      <button onclick="fitAll()">Show all</button>
+      <button onclick="auth.signOut()">Sign out</button>
+    </div>
+  </header>
+  <aside>
+    <h3>Android phones</h3>
+    <div id="devices"><div class="muted" style="padding:6px">Waiting for phones…</div></div>
+
+    <h3>iPhones</h3>
+    <div id="iphones"></div>
+    <button style="width:100%" onclick="addIphone()">+ Add iPhone</button>
+
+    <h3>Alerts</h3>
+    <div id="alerts"><div class="muted" style="padding:6px">No alerts.</div></div>
+  </aside>
+  <main>
+    <div id="map"></div>
+    <div id="actions">
+      <div class="row">
+        <span class="title" id="selName"></span>
+        <button onclick="send('locate')">📍 Locate now</button>
+        <button onclick="send('live')">🔴 Live 10 min</button>
+        <button onclick="send('ring')">🔔 Ring</button>
+        <button onclick="send('stop')">🔕 Stop</button>
+        <button class="danger" onclick="openLock()">🔒 Lock</button>
+        <button onclick="directions()">🧭 Directions</button>
+      </div>
+      <div id="cmdStatus"></div>
+    </div>
+  </main>
+</div>
+
+<!-- Lock modal -->
+<div class="modal" id="lockModal">
+  <div class="card">
+    <div style="font-weight:700;font-size:17px">Lock this phone</div>
+    <p class="muted" style="margin:6px 0 0">The phone locks and shows your message over the lock screen.</p>
+    <label>Message on screen</label>
+    <input id="lockMsg" value="This phone is lost. Please return it — reward offered.">
+    <label>Phone number to call (shown as a button)</label>
+    <input id="lockPhone" placeholder="07XX XXX XXX">
+    <div class="btns">
+      <button onclick="closeLock()">Cancel</button>
+      <button class="danger" onclick="confirmLock()">Lock phone</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// Optional: paste your config here before hosting so you never see the setup screen.
+const FIREBASE_CONFIG = {"apiKey": "AIzaSyBZAN_Ml-BCViF1QQRTlw-e5USOD5SHHrA", "authDomain": "skz-find.firebaseapp.com", "projectId": "skz-find", "storageBucket": "skz-find.firebasestorage.app", "messagingSenderId": "746295096211", "appId": "1:746295096211:web:b2cfe26eec42922c056e66"};
+
+const $ = id => document.getElementById(id);
+let auth, db, map, selected = null;
+const devices = {};           // id -> data
+const markers = {};           // id -> {marker, circle}
+let trail = null, unsubs = [], cmdUnsub = null, historyUnsub = null;
+let alertsSeen = null;
+
+// ------------------------------------------------------------ storage helpers
+function store(k, v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k, v); }catch(e){ return null; } }
+function unstore(k){ try{ localStorage.removeItem(k); }catch(e){} }
+
+// ------------------------------------------------------------ boot
+function boot(){
+  let cfg = FIREBASE_CONFIG;
+  if(!cfg){ try{ cfg = JSON.parse(store('skzfind.cfg') || 'null'); }catch(e){ cfg = null; } }
+  if(!cfg){ show('setup'); return; }
+  firebase.initializeApp(cfg);
+  auth = firebase.auth();
+  db = firebase.firestore();
+  auth.onAuthStateChanged(u => u ? startApp(u) : (stopApp(), show('login')));
+}
+
+function show(which){
+  for(const id of ['setup','login']) $(id).style.display = id===which ? 'flex' : 'none';
+  $('app').style.display = which==='app' ? 'grid' : 'none';
+}
+
+function saveConfig(){
+  let txt = $('cfgInput').value.trim();
+  // Accept either pure JSON or the "const firebaseConfig = {...};" snippet.
+  const m = txt.match(/\{[\s\S]*\}/);
+  if(m) txt = m[0];
+  let cfg;
+  try{
+    cfg = JSON.parse(txt);
+  }catch(e){
+    try{ cfg = Function('"use strict";return (' + txt + ')')(); }catch(e2){ cfg = null; }
+  }
+  if(!cfg || !cfg.apiKey || !cfg.projectId){ $('cfgErr').textContent = 'That does not look like a Firebase config.'; return; }
+  store('skzfind.cfg', JSON.stringify(cfg));
+  location.reload();
+}
+function resetConfig(){ unstore('skzfind.cfg'); location.reload(); }
+
+function login(){
+  $('loginErr').textContent = '';
+  auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value)
+    .catch(e => $('loginErr').textContent = e.message.replace('Firebase: ',''));
+}
+
+// ------------------------------------------------------------ app
+function startApp(user){
+  show('app');
+  $('who').textContent = user.email;
+  if(!map){
+    map = L.map('map', {zoomControl:true}).setView([-1.2864, 36.8172], 12); // Nairobi
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '&copy; OpenStreetMap'
+    }).addTo(map);
+  }
+  setTimeout(() => map.invalidateSize(), 50);
+
+  unsubs.push(db.collection('devices').onSnapshot(snap => {
+    snap.docChanges().forEach(ch => {
+      if(ch.type === 'removed'){ delete devices[ch.doc.id]; removeMarker(ch.doc.id); }
+      else { devices[ch.doc.id] = ch.doc.data(); placeMarker(ch.doc.id); }
+    });
+    renderDevices();
+    if(!selected && snap.size && !startApp.fitted){ startApp.fitted = true; fitAll(); }
+  }, err => alertBox('Could not read devices: ' + err.message)));
+
+  unsubs.push(db.collection('alerts').orderBy('at','desc').limit(30).onSnapshot(snap => {
+    const list = snap.docs.map(d => d.data());
+    if(alertsSeen !== null){
+      list.filter(a => a.at > alertsSeen).forEach(notify);
+    }
+    alertsSeen = list.length ? list[0].at : Date.now();
+    renderAlerts(list);
+  }));
+
+  renderIphones();
+  if('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+  clearInterval(startApp.tick);
+  startApp.tick = setInterval(renderDevices, 30000); // refresh "x min ago"
+}
+
+function stopApp(){
+  unsubs.forEach(u => u()); unsubs = [];
+  if(cmdUnsub){ cmdUnsub(); cmdUnsub = null; }
+  if(historyUnsub){ historyUnsub(); historyUnsub = null; }
+  clearInterval(startApp.tick);
+}
+
+// ------------------------------------------------------------ devices
+function ago(ms){
+  if(!ms) return 'never';
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  if(s < 60) return 'just now';
+  if(s < 3600) return Math.floor(s/60) + ' min ago';
+  if(s < 86400) return Math.floor(s/3600) + ' h ago';
+  return Math.floor(s/86400) + ' d ago';
+}
+function onlineColor(ms){
+  const m = (Date.now() - (ms||0)) / 60000;
+  return m < 12 ? 'var(--ok)' : m < 60 ? 'var(--warn)' : 'var(--bad)';
+}
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function renderDevices(){
+  const ids = Object.keys(devices).sort((a,b) => (devices[a].name||'').localeCompare(devices[b].name||''));
+  if(!ids.length){ $('devices').innerHTML = '<div class="muted" style="padding:6px">No phones yet. Install the app and turn on sharing.</div>'; return; }
+  $('devices').innerHTML = ids.map(id => {
+    const d = devices[id];
+    const bat = d.battery >= 0 ? d.battery : null;
+    const batCls = bat === null ? '' : bat <= 15 ? 'bad' : bat <= 30 ? 'warn' : 'ok';
+    const sim = d.sim === 'NO_SIM' ? '<span class="b bad">No SIM</span>'
+              : d.sim ? `<span class="b">${esc(String(d.sim).split('|')[0] || 'SIM')}</span>` : '';
+    return `<div class="dev ${selected===id?'sel':''}" onclick="selectDevice('${id}')">
+      <div class="top"><span class="name">${esc(d.name)}</span>
+        <span class="status" style="background:${onlineColor(d.seenAtMs)}" title="last seen"></span></div>
+      <div class="meta">${esc(d.model||'')} · seen ${ago(d.seenAtMs)}${d.locAt ? ' · fix ' + ago(d.locAt) : ''}</div>
+      <div class="badges">
+        ${bat!==null ? `<span class="b ${batCls}">🔋 ${bat}%${d.charging?' ⚡':''}</span>` : ''}
+        ${sim}
+        ${d.acc ? `<span class="b">±${Math.round(d.acc)} m</span>` : ''}
+        ${d.live ? '<span class="b live">LIVE</span>' : ''}
+        ${d.ringing ? '<span class="b warn">Ringing</span>' : ''}
+      </div></div>`;
+  }).join('');
+}
+
+function placeMarker(id){
+  const d = devices[id];
+  if(d.lat == null || !map) return;
+  const ll = [d.lat, d.lng];
+  const color = d.live ? '#2f8cff' : '#2fbf71';
+  const icon = L.divIcon({className:'', iconSize:[18,18], iconAnchor:[9,9],
+    html:`<div style="width:18px;height:18px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 0 0 6px ${color}44"></div>`});
+  if(markers[id]){
+    markers[id].marker.setLatLng(ll).setIcon(icon);
+    markers[id].circle.setLatLng(ll).setRadius(d.acc || 0);
+  } else {
+    const marker = L.marker(ll, {icon}).addTo(map).on('click', () => selectDevice(id));
+    const circle = L.circle(ll, {radius: d.acc || 0, color, weight:1, fillOpacity:.12}).addTo(map);
+    markers[id] = {marker, circle};
+  }
+  markers[id].marker.bindTooltip(esc(d.name), {direction:'top', offset:[0,-10]});
+  if(selected === id && d.live) map.panTo(ll);
+}
+function removeMarker(id){
+  if(!markers[id]) return;
+  map.removeLayer(markers[id].marker); map.removeLayer(markers[id].circle);
+  delete markers[id];
+}
+function fitAll(){
+  const pts = Object.values(devices).filter(d => d.lat != null).map(d => [d.lat, d.lng]);
+  if(pts.length === 1) map.setView(pts[0], 15);
+  else if(pts.length) map.fitBounds(pts, {padding:[60,60]});
+}
+
+function selectDevice(id){
+  selected = id;
+  const d = devices[id];
+  renderDevices();
+  $('actions').style.display = 'block';
+  $('selName').textContent = d.name;
+  if(d.lat != null) map.setView([d.lat, d.lng], Math.max(map.getZoom(), 15));
+
+  // history trail (last 60 points)
+  if(historyUnsub) historyUnsub();
+  historyUnsub = db.collection('devices').doc(id).collection('history')
+    .orderBy('at','desc').limit(60).onSnapshot(snap => {
+      const pts = snap.docs.map(x => x.data()).reverse().map(p => [p.lat, p.lng]);
+      if(trail) map.removeLayer(trail);
+      trail = pts.length > 1 ? L.polyline(pts, {color:'#7cc0ff', weight:3, opacity:.7, dashArray:'6 6'}).addTo(map) : null;
+    });
+
+  // command status
+  if(cmdUnsub) cmdUnsub();
+  cmdUnsub = db.collection('commands').doc(id).onSnapshot(s => {
+    const c = s.data();
+    if(!c){ $('cmdStatus').textContent = 'No commands sent yet.'; return; }
+    const sent = new Date(c.issuedAt).toLocaleTimeString();
+    $('cmdStatus').innerHTML = c.ackAt
+      ? `Last command <b>${esc(c.action)}</b> at ${sent} — phone replied: <b>${esc(c.result||'ok')}</b>`
+      : `Sent <b>${esc(c.action)}</b> at ${sent} — waiting for the phone… (it must be on and online)`;
+  });
+}
+
+function send(action, extra = {}){
+  if(!selected) return;
+  db.collection('commands').doc(selected).set({action, issuedAt: Date.now(), ackAt: null, result: null, ...extra})
+    .catch(e => alertBox('Could not send: ' + e.message));
+}
+function openLock(){ $('lockModal').style.display = 'flex'; }
+function closeLock(){ $('lockModal').style.display = 'none'; }
+function confirmLock(){
+  send('lock', {message: $('lockMsg').value.trim(), phone: $('lockPhone').value.trim()});
+  closeLock();
+}
+function directions(){
+  const d = devices[selected];
+  if(!d || d.lat == null) return alertBox('No location yet for this phone.');
+  window.open(`https://www.google.com/maps/dir/?api=1&destination=${d.lat},${d.lng}`, '_blank');
+}
+
+// ------------------------------------------------------------ alerts
+function renderAlerts(list){
+  if(!list.length){ $('alerts').innerHTML = '<div class="muted" style="padding:6px">No alerts.</div>'; return; }
+  $('alerts').innerHTML = list.map(a => `<div class="alert ${esc(a.type)}">
+    <b>${esc(a.name)}</b> — ${esc(a.text)}
+    ${a.lat!=null ? ` <a href="https://www.google.com/maps?q=${a.lat},${a.lng}" target="_blank">map</a>` : ''}
+    <div class="when">${new Date(a.at).toLocaleString()}</div></div>`).join('');
+}
+function notify(a){
+  beep();
+  if('Notification' in window && Notification.permission === 'granted'){
+    new Notification('SKZ Find: ' + a.name, {body: a.text});
+  }
+}
+function beep(){
+  try{
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+    g.gain.setValueAtTime(.2, ctx.currentTime); g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + .6);
+    o.start(); o.stop(ctx.currentTime + .6);
+  }catch(e){}
+}
+function alertBox(t){ $('cmdStatus').textContent = t; $('actions').style.display = 'block'; }
+
+// ------------------------------------------------------------ iPhones (Apple Find My)
+function iphones(){ try{ return JSON.parse(store('skzfind.iphones') || '[]'); }catch(e){ return []; } }
+function renderIphones(){
+  const list = iphones();
+  $('iphones').innerHTML = list.length ? list.map((n,i) => `<div class="dev" style="cursor:default">
+      <div class="top"><span class="name">${esc(n)}</span>
+        <span><a href="https://www.icloud.com/find" target="_blank">Find on Apple ↗</a>
+        &nbsp;<a href="#" onclick="removeIphone(${i});return false" title="Remove">✕</a></span></div>
+      <div class="meta">Located, rung and locked through Apple's Find My.</div></div>`).join('')
+    : '<div class="muted" style="padding:6px">None added.</div>';
+}
+function addIphone(){
+  const n = prompt('iPhone name (e.g. Mum\'s iPhone):');
+  if(!n) return;
+  const l = iphones(); l.push(n.trim()); store('skzfind.iphones', JSON.stringify(l)); renderIphones();
+}
+function removeIphone(i){
+  const l = iphones(); l.splice(i,1); store('skzfind.iphones', JSON.stringify(l)); renderIphones();
+}
+
+boot();
+</script>
+</body>
+</html>
