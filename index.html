@@ -60,6 +60,10 @@
   .alert{border-left:3px solid var(--warn);background:var(--panel2);border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12.5px}
   .alert.sim{border-left-color:var(--bad)}
   .alert .when{color:var(--muted);font-size:11px}
+  .mediaItem{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:6px;margin-bottom:8px}
+  .mediaItem img{width:100%;border-radius:8px;display:block;cursor:pointer}
+  .mediaItem audio{width:100%}
+  .mediaItem .when{color:var(--muted);font-size:11px;margin-top:5px}
   a{color:#7cc0ff}
 
   /* action bar */
@@ -129,6 +133,9 @@
 
     <h3>Alerts</h3>
     <div id="alerts"><div class="muted" style="padding:6px">No alerts.</div></div>
+
+    <h3>Captured media</h3>
+    <div id="media"><div class="muted" style="padding:6px">Select a phone, then tap Photo or Record.</div></div>
   </aside>
   <main>
     <div id="map"></div>
@@ -140,6 +147,9 @@
         <button onclick="send('ring')">🔔 Ring</button>
         <button onclick="send('stop')">🔕 Stop</button>
         <button class="danger" onclick="openLock()">🔒 Lock</button>
+        <button onclick="send('photo',{front:true})">🤳 Photo</button>
+        <button onclick="send('photo',{front:false})">📷 Rear photo</button>
+        <button onclick="send('audio',{seconds:10})">🎙️ Record 10s</button>
         <button onclick="directions()">🧭 Directions</button>
       </div>
       <div id="cmdStatus"></div>
@@ -171,7 +181,7 @@ const $ = id => document.getElementById(id);
 let auth, db, map, selected = null;
 const devices = {};           // id -> data
 const markers = {};           // id -> {marker, circle}
-let trail = null, unsubs = [], cmdUnsub = null, historyUnsub = null;
+let trail = null, unsubs = [], cmdUnsub = null, historyUnsub = null, mediaUnsub = null;
 let alertsSeen = null;
 
 // ------------------------------------------------------------ storage helpers
@@ -257,6 +267,7 @@ function stopApp(){
   unsubs.forEach(u => u()); unsubs = [];
   if(cmdUnsub){ cmdUnsub(); cmdUnsub = null; }
   if(historyUnsub){ historyUnsub(); historyUnsub = null; }
+  if(mediaUnsub){ mediaUnsub(); mediaUnsub = null; }
   clearInterval(startApp.tick);
 }
 
@@ -342,6 +353,26 @@ function selectDevice(id){
       const pts = snap.docs.map(x => x.data()).reverse().map(p => [p.lat, p.lng]);
       if(trail) map.removeLayer(trail);
       trail = pts.length > 1 ? L.polyline(pts, {color:'#7cc0ff', weight:3, opacity:.7, dashArray:'6 6'}).addTo(map) : null;
+    });
+
+  // captured media (photos + audio)
+  if(mediaUnsub) mediaUnsub();
+  $('media').innerHTML = '<div class="muted" style="padding:6px">No captures yet for this phone.</div>';
+  mediaUnsub = db.collection('devices').doc(id).collection('media')
+    .orderBy('at','desc').limit(30).onSnapshot(snap => {
+      if(snap.empty){ $('media').innerHTML = '<div class="muted" style="padding:6px">No captures yet for this phone.</div>'; return; }
+      $('media').innerHTML = snap.docs.map(x => {
+        const m = x.data();
+        const when = new Date(m.at).toLocaleString();
+        const mapLink = m.lat!=null ? ` · <a href="https://www.google.com/maps?q=${m.lat},${m.lng}" target="_blank">map</a>` : '';
+        if(m.kind === 'photo'){
+          return `<div class="mediaItem"><a href="${esc(m.url)}" target="_blank">
+            <img src="${esc(m.url)}" loading="lazy"></a>
+            <div class="when">📷 ${when}${mapLink}</div></div>`;
+        }
+        return `<div class="mediaItem"><audio controls preload="none" src="${esc(m.url)}"></audio>
+          <div class="when">🎙️ ${when}${mapLink}</div></div>`;
+      }).join('');
     });
 
   // command status
